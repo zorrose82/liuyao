@@ -56,7 +56,7 @@ pip install sxtwl
 
 ## 快速开始
 
-### 1. 直接运行
+### 1. 直接运行（自动摇卦）
 
 ```bash
 python liuyao.py
@@ -64,7 +64,7 @@ python liuyao.py
 
 程序会：
 
-1. 自动记录当前电脑时间作为起卦时间；
+1. 以当前电脑时间作为起卦时间，标记"电脑自动"；
 2. 自动摇六次卦；
 3. 计算完整排盘数据；
 4. 在终端显示简要信息；
@@ -82,7 +82,44 @@ python liuyao.py
 20260518_1038_1.md
 ```
 
-### 2. 在代码中指定爻象
+### 2. 手工排盘（指定时间和卦象）
+
+支持通过命令行参数指定起卦时间和卦象，适用于手工排盘场景。
+
+**参数说明：**
+
+- 第 1 个参数（可选）：起卦时间，格式为 `YYYYMMDDHHMM`（12 位数字）
+- 第 2 个参数（可选）：爻编码，格式为 6 位数字（从初爻到上爻）
+
+爻编码规则（与程序内部编码一致）：
+
+| 数字 | 爻象 | 说明 |
+|------|------|------|
+| `1` | 阴 | 少阴 |
+| `2` | 阳 | 少阳 |
+| `3` | 老阳 | 阳变阴，是变爻 |
+| `0` | 老阴 | 阴变阳，是变爻 |
+
+> ⚠️ 注意：程序内部编码与常规理解相反，**1=阴、2=阳**，请留意。
+
+**使用示例：**
+
+```bash
+# 只指定时间，正常摇卦
+python liuyao.py 202512191800
+
+# 指定时间和卦象（6 位爻编码）
+python liuyao.py 202512191800 121212
+
+# 指定卦象，时间用当前电脑时间
+python liuyao.py 121212
+```
+
+指定时间后，生成的 Markdown 第一行会标记为 **"手工排盘"**，未指定时标记为 **"电脑自动"**。
+
+> 生成时间（文件末尾）始终为文件保存的当前时间，与起卦时间无关。
+
+### 3. 在代码中指定爻象
 
 ```python
 from liuyao import liuyao_divination
@@ -110,7 +147,7 @@ print(result_file)
 | `老阳` | 老阳，阳变阴 | 是 |
 | `老阴` | 老阴，阴变阳 | 是 |
 
-### 3. 指定输出目录
+### 4. 指定输出目录
 
 ```python
 from liuyao import liuyao_divination
@@ -189,6 +226,7 @@ class DivinationData:
     prev_jieqi: str
     next_jieqi: str
     days_to_next: int
+    is_manual_time: bool   # 是否手工指定时间（影响第一行显示）
 
     yi_ma: str
     tao_hua: str
@@ -200,20 +238,20 @@ class DivinationData:
 
 ## 关键函数说明
 
-### `liuyao_divination(save_to_file=True, yao_list=None, output_dir=None) -> str | None`
+### `liuyao_divination(save_to_file=True, yao_list=None, output_dir=None, start_time=None) -> str | None`
 
 主入口函数。
 
 功能：
 
-- 记录当前起卦时间；
+- 记录起卦时间（传入 `start_time` 时为手工排盘，否则使用当前电脑时间）；
 - 自动摇卦或使用传入的 `yao_list`；
 - 调用 `prepare_data()` 生成完整排盘数据；
 - 在终端展示简要排盘；
 - 可选保存为 Markdown 文件；
 - 保存成功时返回文件路径。
 
-### `prepare_data(yao_list, start_time) -> DivinationData`
+### `prepare_data(yao_list, start_time, is_manual_time=False) -> DivinationData`
 
 核心计算函数。按标准排盘流程一次性完成所有计算，并返回 `DivinationData`。
 
@@ -264,6 +302,8 @@ class DivinationData:
 干支: 丙午年癸巳月壬辰日乙巳时  （日空: 午未） 属马
 节气: 立夏、小满（还有3天）
 
+神煞：驿马－巳　桃花－子　日禄－卯　贵人－子，申
+
 本卦: 震宫: 水风井
 变卦: 巽宫: 巽为风（六冲）
 
@@ -278,7 +318,7 @@ class DivinationData:
 青龙                妻财辛丑土   ━ ━            妻财辛丑土   ━ ━
 ```
 
-驿马: 初爻  桃花: 三爻  日禄: 二爻  贵人: 四爻, 上爻
+变卦伏神：  官鬼丁巳火 在初爻
 
 生成时间: 2026-05-18 10:38:00
 ````
