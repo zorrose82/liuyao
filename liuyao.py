@@ -745,12 +745,13 @@ class DivinationData:
     prev_jieqi: str               # 上一个节气
     next_jieqi: str               # 下一个节气
     days_to_next: int             # 距离下一个节气天数
+    is_manual_time: bool = False  # 是否手工指定时间（影响第一行显示）
 
     # ========== 神煞（依附于时间系统）==========
-    yi_ma: str                    # 驿马地支
-    tao_hua: str                  # 桃花地支
-    ri_lu: str                    # 日禄地支
-    gui_ren: list[str]            # 贵人地支列表
+    yi_ma: str = ""               # 驿马地支
+    tao_hua: str = ""             # 桃花地支
+    ri_lu: str = ""               # 日禄地支
+    gui_ren: list[str] = None     # 贵人地支列表
 
 
 def _calc_najia(gua_key: tuple[int, int]) -> tuple[list[str], list[str]]:
@@ -773,7 +774,7 @@ def _calc_najia(gua_key: tuple[int, int]) -> tuple[list[str], list[str]]:
     return tiangan_list, dizhi_list
 
 
-def prepare_data(yao_list: list[str], start_time: datetime.datetime) -> DivinationData:
+def prepare_data(yao_list: list[str], start_time: datetime.datetime, is_manual_time: bool = False) -> DivinationData:
     """
     按标准六爻排盘流程，一次性计算所有数据。
 
@@ -885,6 +886,7 @@ def prepare_data(yao_list: list[str], start_time: datetime.datetime) -> Divinati
         prev_jieqi=prev_jieqi,
         next_jieqi=next_jieqi,
         days_to_next=days_to_next,
+        is_manual_time=is_manual_time,
         # 9. 神煞
         yi_ma=yi_ma,
         tao_hua=tao_hua,
@@ -1105,19 +1107,36 @@ def render_markdown(data: DivinationData) -> str:
         dw = disp_width(s)
         return s + " " * max(0, target - dw)
 
+    time_label = "手工排盘" if data.is_manual_time else "电脑自动"
+    # 拼接神煞行
+    shen_sha_parts = []
+    if data.yi_ma:
+        shen_sha_parts.append(f"驿马－{data.yi_ma}")
+    if data.tao_hua:
+        shen_sha_parts.append(f"桃花－{data.tao_hua}")
+    if data.ri_lu:
+        shen_sha_parts.append(f"日禄－{data.ri_lu}")
+    if data.gui_ren:
+        gui_ren_str = "，".join(data.gui_ren)
+        shen_sha_parts.append(f"贵人－{gui_ren_str}")
+    shen_sha_line = "　".join(shen_sha_parts) if shen_sha_parts else ""
+
     lines = [
-        f"公历起卦时间: {st.year}年{st.month:02d}月{st.day:02d}日{st.hour:02d}时{st.minute:02d}分 （电脑自动）",
-        f"农历：{data.lunar_date_with_hour}",
-        f"干支: {data.year_gan_zhi}{data.month_gan_zhi}{data.day_gan_zhi}{data.hour_gan_zhi}时  （日空: {data.rikong}） 属{data.zodiac}",
-        f"节气: {data.prev_jieqi}、{data.next_jieqi}（还有{data.days_to_next}天）",
-        "",
+        f"公历起卦时间: {st.year}年{st.month:02d}月{st.day:02d}日{st.hour:02d}时{st.minute:02d}分 （{time_label}）  ",
+        f"农历：{data.lunar_date_with_hour}  ",
+        f"干支: {data.year_gan_zhi}{data.month_gan_zhi}{data.day_gan_zhi}{data.hour_gan_zhi}时  （日空: {data.rikong}） 属{data.zodiac}  ",
+        f"节气: {data.prev_jieqi}、{data.next_jieqi}（还有{data.days_to_next}天）  "
+    ]
+    if shen_sha_line:
+        lines.extend([f"神煞：{shen_sha_line}  ", ""])
+    lines.extend([
         f"本卦: {ben_title}",
         f"变卦: {bian_title}",
         "",
         "```text",
         "六神   伏神        本卦                             变卦",
         "--------------------------------------------------------------",
-    ]
+    ])
 
     shen_sha_info = {"驿马": [], "桃花": [], "日禄": [], "贵人": []}
     yao_positions = ["初爻", "二爻", "三爻", "四爻", "五爻", "上爻"]
@@ -1174,12 +1193,13 @@ def render_markdown(data: DivinationData) -> str:
     if bian_fu_items:
         lines.extend([f"变卦伏神：  {' '.join(bian_fu_items)}", ""])
 
-    shen_sha_line = "".join(
+    # 旧的末尾神煞拼接逻辑（显示神煞所在爻位）
+    old_shen_sha_line = "".join(
         f"{name}: {', '.join(positions)}  "
         for name, positions in shen_sha_info.items()
         if positions
     )
-    lines.extend([shen_sha_line, "", f"生成时间: {st.strftime('%Y-%m-%d %H:%M:%S')}"])
+    lines.extend([old_shen_sha_line, "", f"生成时间: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"])
     return "\n".join(lines) + "\n"
 
 
@@ -1198,6 +1218,7 @@ def liuyao_divination(
     save_to_file: bool = True,
     yao_list: list[str] | None = None,
     output_dir: str | None = None,
+    start_time: datetime.datetime | None = None,
 ) -> str | None:
     """六爻占卜主程序（自动模式）
 
@@ -1205,10 +1226,13 @@ def liuyao_divination(
         save_to_file: 是否保存结果到Markdown文件
         yao_list: 预定义的爻列表（用于测试，为None时自动摇卦）
         output_dir: Markdown 输出目录，None 时使用脚本/exe 所在目录
+        start_time: 指定起卦时间，None 时使用当前时间
     """
 
     # 记录起卦时间
-    start_time = datetime.datetime.now()
+    is_manual = start_time is not None
+    if start_time is None:
+        start_time = datetime.datetime.now()
 
     print("\n" + "=" * 60)
     print("           六 爻 占 卜 系 统")
@@ -1234,7 +1258,7 @@ def liuyao_divination(
     draw_gua(yao_list)
 
     # 一次性计算所有数据（不再重复计算）
-    data = prepare_data(yao_list, start_time)
+    data = prepare_data(yao_list, start_time, is_manual_time=is_manual)
 
     # ---- 终端展示（从 data 读取，不再重复计算）----
     yao_positions = ["初爻", "二爻", "三爻", "四爻", "五爻", "上爻"]
@@ -1294,12 +1318,38 @@ def liuyao_divination(
 
 
 if __name__ == "__main__":
-    print("\n六爻占卜系统 - 自动模式")
+    import sys
+
+    specified_time = None
+    yao_list = None
+
+    # 参数1：时间（12位数字 YYYYMMDDHHMM）
+    if len(sys.argv) > 1:
+        s = sys.argv[1]
+        if len(s) == 12 and s.isdigit():
+            specified_time = datetime.datetime(
+                int(s[:4]), int(s[4:6]), int(s[6:8]),
+                int(s[8:10]), int(s[10:12])
+            )
+        else:
+            print(f"[错误] 时间格式错误，请用12位数字: YYYYMMDDHHMM，如 202512191800")
+            sys.exit(1)
+
+    # 参数2：爻编码（6位数字，从初爻到上爻，1=阴 2=阳 3=老阳 0=老阴）
+    if len(sys.argv) > 2:
+        s = sys.argv[2]
+        if len(s) == 6 and all(c in "0123" for c in s):
+            yao_map = {"0": "老阴", "1": "阴", "2": "阳", "3": "老阳"}
+            yao_list = [yao_map[c] for c in s]
+        else:
+            print(f"[错误] 爻编码格式错误，请用6位0123数字，如 121212（1=阴 2=阳 3=老阳 0=老阴）")
+            sys.exit(1)
+
+    print("\n六爻占卜系统")
     print("=" * 60)
-    
-    # 起卦并保存为Markdown文件
-    filename = liuyao_divination(save_to_file=True)
-    
+
+    filename = liuyao_divination(save_to_file=True, yao_list=yao_list, start_time=specified_time)
+
     if filename:
         print(f"\n[完成] 卦象已保存到文件: {filename}")
         print("\n感谢使用六爻占卜系统，祝好！")
